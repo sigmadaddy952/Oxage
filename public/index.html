@@ -121,12 +121,15 @@ function norm(v){v=v.trim();if(!v)return"";
   return"https://www.bing.com/search?q="+encodeURIComponent(v)}
 function host(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return u}}
 function status(m){const s=$("#status");s.textContent=m||"";s.style.display=m?"block":"none"}
-function setup(){ /* service worker + scramjet + wisp transport, done once */
+function setup(){ /* scramjet tables first, then the service worker, then the wisp transport */
   if(!ready)ready=(async()=>{
-    await registerSW();
     const {ScramjetController}=$scramjetLoadController();
     sj=new ScramjetController({files:{wasm:"/scram/scramjet.wasm.wasm",all:"/scram/scramjet.all.js",sync:"/scram/scramjet.sync.js"}});
-    await sj.init();
+    try{await sj.init()}catch(e){
+      if(/object store|transaction/i.test(String(e&&e.message)))
+        throw new Error("saved setup data from an earlier visit is stuck. Open this site in a private/incognito window, or clear this site's data (padlock icon > Site settings > Delete data) and reload.");
+      throw e}
+    await registerSW();
     const conn=new BareMux.BareMuxConnection("/baremux/worker.js");
     const wisp=(location.protocol==="https:"?"wss":"ws")+"://"+location.host+"/wisp/";
     if((await conn.getTransport())!=="/libcurl/index.mjs")await conn.setTransport("/libcurl/index.mjs",[{websocket:wisp}]);
@@ -160,7 +163,7 @@ function closeTab(id){
 async function go(v){
   const u=norm(v);if(!u)return;const t=cur;
   status("Connecting…");
-  try{await setup()}catch(e){status("Proxy unavailable: "+e.message+" — run the server and open it over https or localhost.");return}
+  try{await setup()}catch(e){status("Proxy unavailable: "+e.message);return}
   if(!t.sf){t.sf=sj.createFrame(t.frame);
     t.sf.addEventListener("urlchange",e=>{t.url=String(e.url);t.title=host(t.url);setTimeout(()=>title(t),600);if(t===cur)render()})}
   status("");
